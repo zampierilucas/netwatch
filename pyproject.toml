@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "netwatch"
+version = "0.1.0"
+description = "A fast, continuous network monitor for the terminal."
+authors = [{ name = "Lucas Zampieri" }]
+license = { text = "MIT" }
+requires-python = ">=3.9"
+dependencies = ["rich"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+netwatch = "netwatch:main"
