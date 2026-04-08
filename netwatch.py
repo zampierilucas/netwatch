@@ -510,7 +510,7 @@ def _register_device(ip, mac, vendor, is_new=True):
     devices[ip] = {
         "mac": mac,
         "vendor": vendor,
-        "hostname": "",
+        "hostname": None,
         "ports": "",
         "port_list": [],
         "scanning": True,
@@ -744,7 +744,11 @@ def build_display(subnets, port_filter=None):
                 row_style = ""
                 status = Text(" ")
 
-            hostname = d.get("hostname", "")
+            raw_hostname = d.get("hostname")
+            if raw_hostname is None:
+                hostname = "[dim italic]scanning...[/]"
+            else:
+                hostname = raw_hostname
             os_raw = d.get("os", "")
             if not os_raw:
                 os_text = "[dim italic]scanning...[/]"
