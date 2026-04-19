@@ -598,5 +598,84 @@ class TestPingLatency(unittest.TestCase):
         assert netwatch.ping_latency("192.168.0.1") is None
 
 
+class TestDemoMode(unittest.TestCase):
+    """Integration test: --demo runs without root and shows fake devices."""
+
+    def test_demo_flag_runs_and_shows_devices(self):
+        import subprocess
+        import os
+        import signal
+
+        env = os.environ.copy()
+        # force wide terminal so Rich doesn't truncate hostnames when stdout is a pipe
+        env["COLUMNS"] = "200"
+        # force non-root execution path: demo should NOT require sudo
+        proc = subprocess.Popen(
+            ["python3", "netwatch.py", "--demo"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            stdin=subprocess.PIPE,
+            env=env,
+            cwd=os.path.dirname(os.path.abspath(__file__)),
+        )
+        try:
+            # let demo run long enough for at least the router to appear (t=2s)
+            import time as _t
+            _t.sleep(4)
+        finally:
+            proc.send_signal(signal.SIGINT)
+            try:
+                stdout, stderr = proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                stdout, stderr = proc.communicate()
+
+        output = stdout.decode(errors="ignore") + stderr.decode(errors="ignore")
+        # demo must show at least the router
+        assert "192.168.42.1" in output, f"router IP missing; got:\n{output}"
+        assert "router" in output.lower(), f"router hostname missing; got:\n{output}"
+        # demo must NOT have emitted the non-root warning
+        assert "Not running as root" not in output, \
+            f"demo should skip root check; got:\n{output}"
+
+    def test_demo_full_timeline_shows_multiple_devices(self):
+        import subprocess
+        import os
+        import signal
+        import time as _t
+
+        env = os.environ.copy()
+        env["COLUMNS"] = "200"
+        proc = subprocess.Popen(
+            ["python3", "netwatch.py", "--demo"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            stdin=subprocess.PIPE,
+            env=env,
+            cwd=os.path.dirname(os.path.abspath(__file__)),
+        )
+        try:
+            # run long enough for multiple devices to appear (router at t=2,
+            # pi at t=4, phone at t=7, nas at t=9)
+            _t.sleep(12)
+        finally:
+            proc.send_signal(signal.SIGINT)
+            try:
+                stdout, stderr = proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                stdout, stderr = proc.communicate()
+
+        output = (stdout + stderr).decode(errors="ignore")
+        expected_ips = ["192.168.42.1", "192.168.42.23", "192.168.42.87", "192.168.42.10"]
+        for ip in expected_ips:
+            assert ip in output, f"{ip} missing from demo output:\n{output}"
+
+        # at least the first two resolved hostnames should appear (router
+        # resolves at t=3, raspberrypi at t=6)
+        assert "router" in output.lower(), f"router hostname missing; got:\n{output}"
+        assert "raspberrypi" in output.lower(), f"raspberrypi hostname missing; got:\n{output}"
+
+
 if __name__ == "__main__":
     unittest.main()

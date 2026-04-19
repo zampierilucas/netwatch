@@ -12,6 +12,7 @@ import select
 import signal
 import termios
 import tty
+import random
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
@@ -782,6 +783,7 @@ def main():
     parser = argparse.ArgumentParser(description="Monitor local network for new devices")
     parser.add_argument("subnet", nargs="*", help="Subnet(s) to scan (auto-detected if omitted)")
     parser.add_argument("-p", "--port", type=int, action="append", help="Filter by port (can specify multiple: -p 22 -p 80)")
+    parser.add_argument("--demo", action="store_true", help="Run with scripted fake devices (no root, no network)")
     args = parser.parse_args()
 
     global active_port_filter
@@ -796,12 +798,15 @@ def main():
     active_port_filter = port_filter
 
     import os
-    if os.geteuid() != 0:
-        console.print("[yellow]WARNING:[/] Not running as root — arp-scan and nmap may return incomplete results. Run with sudo.")
+    if args.demo:
+        subnets = ["192.168.42.0/24 (demo)"]
+    else:
+        if os.geteuid() != 0:
+            console.print("[yellow]WARNING:[/] Not running as root — arp-scan and nmap may return incomplete results. Run with sudo.")
 
-    if not subnets or None in subnets:
-        console.print("[red]ERROR:[/] Could not detect subnet. Pass it manually: netwatch 192.168.0.0/24")
-        sys.exit(1)
+        if not subnets or None in subnets:
+            console.print("[red]ERROR:[/] Could not detect subnet. Pass it manually: netwatch 192.168.0.0/24")
+            sys.exit(1)
 
     interactive = sys.stdin.isatty()
     old_settings = None
@@ -812,15 +817,18 @@ def main():
 
     signal.signal(signal.SIGINT, lambda *_: (restore_term(), console.print("\n[dim]Stopped.[/]"), sys.exit(0)))
 
-    # start latency updater
-    threading.Thread(target=latency_loop, daemon=True).start()
+    if args.demo:
+        threading.Thread(target=demo_loop, daemon=True).start()
+    else:
+        # start latency updater
+        threading.Thread(target=latency_loop, daemon=True).start()
 
-    # start passive ARP listener (catches devices between active scans)
-    threading.Thread(target=passive_arp_loop, daemon=True).start()
+        # start passive ARP listener (catches devices between active scans)
+        threading.Thread(target=passive_arp_loop, daemon=True).start()
 
-    # start a scan thread per subnet
-    for subnet in subnets:
-        threading.Thread(target=scan_subnet_loop, args=(subnet,), daemon=True).start()
+        # start a scan thread per subnet
+        for subnet in subnets:
+            threading.Thread(target=scan_subnet_loop, args=(subnet,), daemon=True).start()
 
     try:
         if interactive:
@@ -847,6 +855,144 @@ def main():
     finally:
         restore_term()
         console.print("[dim]Stopped.[/]")
+
+
+# --- demo mode ---
+
+def demo_loop():
+    """Scripted timeline of fake devices for recording demo GIFs.
+
+    Writes into the shared `devices` dict and `messages` list, same shape
+    the real discovery threads produce, so `build_display` renders it
+    unchanged.
+    """
+    latency_bases = {}  # ip -> base latency (ms) for jitter
+
+    def _add(ip, mac, vendor, latency_base):
+        with lock:
+            devices[ip] = {
+                "mac": mac,
+                "vendor": vendor,
+                "hostname": None,
+                "ports": "",
+                "port_list": [],
+                "scanning": True,
+                "new": True,
+                "online": True,
+                "hits": 0,
+                "last_seen": time.time(),
+                "latency_ms": None,
+                "os": "",
+            }
+            latency_bases[ip] = latency_base
+            ts = datetime.now().strftime("%H:%M:%S")
+            messages.append(f"[bold green][{ts}] {'NEW:':<9}{ip:<16} {mac:<18} {vendor}[/]")
+
+    def _resolve_after(ip, delay_s, hostname, os_name, ports_str, port_list):
+        time.sleep(delay_s)
+        with lock:
+            if ip not in devices:
+                return
+            d = devices[ip]
+            d["hostname"] = hostname
+            d["os"] = os_name
+            d["ports"] = ports_str
+            d["port_list"] = port_list
+            d["scanning"] = False
+
+    # Scripted timeline of fake devices (wall-clock seconds from start).
+    # Each device is registered with scanning=True, then a background
+    # thread fills in hostname/OS/ports after a realistic delay.
+
+    def _offline_after(ip, delay_s):
+        time.sleep(delay_s)
+        with lock:
+            if ip in devices:
+                devices[ip]["online"] = False
+                d = devices[ip]
+                ts = datetime.now().strftime("%H:%M:%S")
+                messages.append(
+                    f"[red][{ts}] {'OFFLINE:':<9}{ip:<16} {d['mac']:<18} {d['vendor']}[/]"
+                )
+
+    def _back_after(ip, delay_s):
+        time.sleep(delay_s)
+        with lock:
+            if ip in devices:
+                devices[ip]["online"] = True
+                devices[ip]["hits"] = BACK_HITS
+                d = devices[ip]
+                ts = datetime.now().strftime("%H:%M:%S")
+                messages.append(
+                    f"[green][{ts}] {'BACK:':<9}{ip:<16} {d['mac']:<18} {d['vendor']}[/]"
+                )
+
+    def _schedule_resolve(ip, delay_s, hostname, os_name, ports_str, port_list):
+        threading.Thread(
+            target=_resolve_after,
+            args=(ip, delay_s, hostname, os_name, ports_str, port_list),
+            daemon=True,
+        ).start()
+
+    # t=2: router appears
+    time.sleep(2)
+    _add("192.168.42.1", "02:42:ac:11:00:01", "Demo Router Co", 1.2)
+    _schedule_resolve("192.168.42.1", 1.0, "router", "Linux 5.x",
+                      "80/tcp http, 443/tcp https, 53/tcp domain", [80, 443, 53])
+
+    # t=4: raspberry pi
+    time.sleep(2)
+    _add("192.168.42.23", "02:b8:27:eb:12:34", "Raspberry Pi Foundation", 0.9)
+    _schedule_resolve("192.168.42.23", 2.0, "raspberrypi", "Linux 5.x (Raspbian)",
+                      "22/tcp ssh", [22])
+
+    # t=7: pixel phone
+    time.sleep(3)
+    _add("192.168.42.87", "02:1a:11:f0:55:66", "Google Inc.", 15.4)
+    _schedule_resolve("192.168.42.87", 1.5, "pixel-phone", "Android", "none", [])
+
+    # t=9: nas
+    time.sleep(2)
+    _add("192.168.42.10", "02:00:af:aa:10:10", "Synology Inc.", 0.7)
+    _schedule_resolve("192.168.42.10", 2.0, "nas", "DSM 7.x (Linux)",
+                      "22/tcp ssh, 80/tcp http, 139/tcp netbios-ssn, 445/tcp microsoft-ds",
+                      [22, 80, 139, 445])
+
+    # t=11: printer
+    time.sleep(2)
+    _add("192.168.42.55", "02:00:85:11:bb:22", "Brother Industries", 2.8)
+    _schedule_resolve("192.168.42.55", 1.8, "printer", "Linux (embedded)",
+                      "631/tcp ipp, 9100/tcp jetdirect", [631, 9100])
+
+    # t=13: desktop
+    time.sleep(2)
+    _add("192.168.42.42", "02:00:de:ad:be:ef", "ASUSTek Computer", 0.4)
+    _schedule_resolve("192.168.42.42", 1.5, "desktop", "Linux 6.x (Fedora)",
+                      "22/tcp ssh, 5900/tcp vnc", [22, 5900])
+
+    # pixel phone goes offline at ~t=15 and comes BACK at ~t=19
+    # (delays are relative to here — the last cumulative sleep left us at ~t=13)
+    threading.Thread(target=_offline_after, args=("192.168.42.87", 2), daemon=True).start()
+    threading.Thread(target=_back_after, args=("192.168.42.87", 6), daemon=True).start()
+
+    # After 8s, clear the "new" flag on initial devices so the green "+" fades
+    # and the display settles — matches real scan behavior.
+    def _clear_new_flags():
+        time.sleep(8)
+        with lock:
+            for d in devices.values():
+                d["new"] = False
+    threading.Thread(target=_clear_new_flags, daemon=True).start()
+
+    # latency jitter updater for every registered demo device
+    while True:
+        with lock:
+            for ip, d in devices.items():
+                base = latency_bases.get(ip)
+                if base is None or not d.get("online", True):
+                    continue
+                d["latency_ms"] = max(0.1, random.gauss(base, base * 0.25))
+        time.sleep(1)
 
 
 if __name__ == "__main__":

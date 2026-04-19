@@ -2,6 +2,8 @@
 
 A fast, continuous network monitor for the terminal.
 
+![netwatch demo](assets/demo.gif)
+
 I love [Angry IP Scanner](https://angryip.org/) and [nmap](https://nmap.org/) is incredibly powerful. But sometimes I just booted a Raspberry Pi or plugged in a new device and I just want to know its IP. I don't want to open a GUI for Angry IP, and I don't want to remember a dozen nmap flags. I just want to type one command and see what's on my network.
 
 That's netwatch. It runs continuously, shows new devices the moment they appear, and tells you what ports are open -- all in a single terminal command.
@@ -54,6 +56,9 @@ sudo netwatch -p 22
 
 # multiple port filters (shows devices with ANY of these ports)
 sudo netwatch -p 22 -p 80 -p 443
+
+# see a scripted demo without root or real network (what the GIF above shows)
+netwatch --demo
 ```
 
 ## Why not just use nmap?
