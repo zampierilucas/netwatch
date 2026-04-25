@@ -39,6 +39,18 @@ Optional (for better hostname resolution):
 sudo dnf install samba-client avahi-tools net-snmp-utils bind-utils
 ```
 
+## Download
+
+Prebuilt binary for x86_64 Linux (glibc 2.17+, covers RHEL 7+, Ubuntu 14.04+, Debian 8+, modern Fedora):
+
+```bash
+wget https://github.com/zampierilucas/netwatch/releases/latest/download/netwatch-x86_64-linux
+chmod +x netwatch-x86_64-linux
+sudo ./netwatch-x86_64-linux
+```
+
+The binary bundles Python and `rich` only. The system tools listed under [Install](#install) (`nmap`, `arp-scan`, etc.) still need to be present on the target host.
+
 ## Usage
 
 ```bash
