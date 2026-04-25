@@ -11,10 +11,11 @@ test:
 demo:
     python3 netwatch.py --demo
 
-# Build a single-file binary using local PyInstaller (fast iteration; binary
-# only runs on hosts with the same or newer glibc as the build host).
-# Uses a project-local .venv/ so it works on PEP 668 systems (modern Fedora,
-# Debian 12+, Ubuntu 23.10+, etc).
+# Fast iteration: builds with local PyInstaller in a project-local .venv/,
+# avoiding PEP 668 issues on modern Fedora / Debian 12+ / Ubuntu 23.10+.
+# The resulting binary's glibc requirement matches the build host's.
+
+# Build a single-file binary with local PyInstaller (host-glibc only).
 build:
     test -d .venv || python3 -m venv .venv
     .venv/bin/pip install --quiet --upgrade pip
@@ -22,12 +23,14 @@ build:
     .venv/bin/pyinstaller --onefile --name netwatch netwatch.py
     @echo "Binary: dist/netwatch"
 
-# Build a portable manylinux binary using Docker (matches CI exactly).
-# Output runs on glibc >= 2.17: RHEL 7+, Ubuntu 14.04+, Debian 8+, Fedora.
+# Builds inside quay.io/pypa/manylinux2014_x86_64 so the binary runs on
+# glibc >= 2.17 (RHEL 7+, Ubuntu 14.04+, Debian 8+, Fedora). Matches CI.
+
+# Build a portable manylinux binary with Docker (glibc >= 2.17).
 build-release:
-    docker run --rm -v "$(pwd):/io" -w /io quay.io/pypa/manylinux2014_x86_64 \
-        bash -c "/opt/python/cp311-cp311/bin/pip install pyinstaller . && \
-                 /opt/python/cp311-cp311/bin/pyinstaller --onefile --name netwatch netwatch.py"
+    docker run --rm --user "$(id -u):$(id -g)" -v "$(pwd):/io" -w /io quay.io/pypa/manylinux2014_x86_64 \
+        bash -c "/opt/python/cp311-cp311/bin/pip install --user pyinstaller . && \
+                 PATH=/io/.local/bin:\$PATH /opt/python/cp311-cp311/bin/pyinstaller --onefile --name netwatch netwatch.py"
     @echo "Binary: dist/netwatch (portable, glibc >= 2.17)"
 
 # Regenerate the demo GIF (requires vhs)
