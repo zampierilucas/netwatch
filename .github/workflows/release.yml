@@ -7,19 +7,27 @@ on:
 permissions:
   contents: write
 
+env:
+  PBS_RELEASE: "20260414"
+  PBS_PYTHON: "3.11.15"
+
 jobs:
   build:
     name: Build x86_64 Linux binary
     runs-on: ubuntu-latest
-    container:
-      image: quay.io/pypa/manylinux2014_x86_64
     steps:
       - uses: actions/checkout@v4
 
+      - name: Download python-build-standalone (glibc 2.17)
+        run: |
+          mkdir -p .python-standalone
+          curl -fsSL "https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_RELEASE}/cpython-${PBS_PYTHON}+${PBS_RELEASE}-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz" \
+            | tar -xz -C .python-standalone --strip-components=1
+
       - name: Build binary with PyInstaller
         run: |
-          /opt/python/cp311-cp311/bin/pip install pyinstaller .
-          /opt/python/cp311-cp311/bin/pyinstaller --onefile --name netwatch netwatch.py
+          .python-standalone/bin/python -m pip install pyinstaller .
+          .python-standalone/bin/python -m PyInstaller --onefile --name netwatch netwatch.py
 
       - name: Rename binary for the release asset
         run: mv dist/netwatch dist/netwatch-x86_64-linux

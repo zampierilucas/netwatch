@@ -23,14 +23,19 @@ build:
     .venv/bin/pyinstaller --onefile --name netwatch netwatch.py
     @echo "Binary: dist/netwatch"
 
-# Builds inside quay.io/pypa/manylinux2014_x86_64 so the binary runs on
-# glibc >= 2.17 (RHEL 7+, Ubuntu 14.04+, Debian 8+, Fedora). Matches CI.
+PBS_RELEASE := "20260414"
+PBS_PYTHON := "3.11.15"
+PBS_URL := "https://github.com/astral-sh/python-build-standalone/releases/download/" + PBS_RELEASE + "/cpython-" + PBS_PYTHON + "%2B" + PBS_RELEASE + "-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
 
-# Build a portable manylinux binary with Docker (glibc >= 2.17).
+# Uses Astral's python-build-standalone (libpython3.11.so built against
+# glibc 2.17), so the resulting PyInstaller binary runs on RHEL 7+, Ubuntu
+# 14.04+, Debian 8+, Fedora. Matches CI exactly.
+
+# Build a portable binary using python-build-standalone (glibc >= 2.17).
 build-release:
-    docker run --rm --user "$(id -u):$(id -g)" -v "$(pwd):/io" -w /io quay.io/pypa/manylinux2014_x86_64 \
-        bash -c "/opt/python/cp311-cp311/bin/pip install --user pyinstaller . && \
-                 PATH=/io/.local/bin:\$PATH /opt/python/cp311-cp311/bin/pyinstaller --onefile --name netwatch netwatch.py"
+    test -d .python-standalone || (mkdir -p .python-standalone && curl -fsSL "{{PBS_URL}}" | tar -xz -C .python-standalone --strip-components=1)
+    .python-standalone/bin/python -m pip install --quiet pyinstaller .
+    .python-standalone/bin/python -m PyInstaller --onefile --name netwatch netwatch.py
     @echo "Binary: dist/netwatch (portable, glibc >= 2.17)"
 
 # Regenerate the demo GIF (requires vhs)
