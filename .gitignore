@@ -7,3 +7,5 @@ build/
 .eggs/
 venv/
 .env
+.venv/
+*.spec
