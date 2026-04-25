@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build x86_64 Linux binary
+    runs-on: ubuntu-latest
+    container:
+      image: quay.io/pypa/manylinux2014_x86_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build binary with PyInstaller
+        run: |
+          /opt/python/cp311-cp311/bin/pip install pyinstaller .
+          /opt/python/cp311-cp311/bin/pyinstaller --onefile --name netwatch netwatch.py
+
+      - name: Rename binary for the release asset
+        run: mv dist/netwatch dist/netwatch-x86_64-linux
+
+      - name: Show binary info
+        run: |
+          ls -lh dist/netwatch-x86_64-linux
+          file dist/netwatch-x86_64-linux
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/netwatch-x86_64-linux
+          generate_release_notes: true
