@@ -8,10 +8,11 @@ from unittest.mock import patch, MagicMock
 import netwatch
 
 
+@patch("netwatch.shutil.which", return_value="/usr/bin/arp-scan")
 class TestArpScanParsing(unittest.TestCase):
 
     @patch("netwatch.subprocess.run")
-    def test_parses_devices(self, mock_run):
+    def test_parses_devices(self, mock_run, mock_which):
         mock_run.return_value = MagicMock(
             stdout="192.168.0.1\t00:11:22:33:44:55\tSome Vendor\n"
                    "192.168.0.2\taa:bb:cc:dd:ee:ff\tAnother Vendor\n"
@@ -23,24 +24,24 @@ class TestArpScanParsing(unittest.TestCase):
         assert result[1] == ("192.168.0.2", "aa:bb:cc:dd:ee:ff", "Another Vendor")
 
     @patch("netwatch.subprocess.run")
-    def test_handles_no_vendor(self, mock_run):
+    def test_handles_no_vendor(self, mock_run, mock_which):
         mock_run.return_value = MagicMock(stdout="192.168.0.1\t00:11:22:33:44:55\n")
         result = netwatch.arp_scan()
         assert len(result) == 1
         assert result[0] == ("192.168.0.1", "00:11:22:33:44:55", "")
 
     @patch("netwatch.subprocess.run")
-    def test_handles_empty_output(self, mock_run):
+    def test_handles_empty_output(self, mock_run, mock_which):
         mock_run.return_value = MagicMock(stdout="")
         assert netwatch.arp_scan() == []
 
     @patch("netwatch.subprocess.run", side_effect=lambda *a, **kw: (_ for _ in ()).throw(
         __import__("subprocess").TimeoutExpired("arp-scan", 30)))
-    def test_handles_timeout(self, mock_run):
+    def test_handles_timeout(self, mock_run, mock_which):
         assert netwatch.arp_scan() == []
 
     @patch("netwatch.subprocess.run")
-    def test_passes_subnet_arg(self, mock_run):
+    def test_passes_subnet_arg(self, mock_run, mock_which):
         mock_run.return_value = MagicMock(stdout="")
         netwatch.arp_scan("10.0.0.0/24")
         cmd = mock_run.call_args[0][0]
@@ -48,7 +49,7 @@ class TestArpScanParsing(unittest.TestCase):
         assert "--localnet" not in cmd
 
     @patch("netwatch.subprocess.run")
-    def test_uses_localnet_without_subnet(self, mock_run):
+    def test_uses_localnet_without_subnet(self, mock_run, mock_which):
         mock_run.return_value = MagicMock(stdout="")
         netwatch.arp_scan()
         cmd = mock_run.call_args[0][0]
