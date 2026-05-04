@@ -2,6 +2,8 @@
 """netwatch - Continuously monitor local network for new devices and scan their ports."""
 
 import argparse
+import os
+import shutil
 import subprocess
 import ipaddress
 import threading
@@ -34,6 +36,15 @@ active_port_filter = set()  # set of ints, empty = no filter
 first_scan_done = threading.Event()  # set after first active scan completes
 
 
+def _sudo_prefix():
+    """Return ['sudo'] if we need it and it exists, [] if already root, None if needed but missing."""
+    if os.geteuid() == 0:
+        return []
+    if shutil.which("sudo"):
+        return ["sudo"]
+    return None
+
+
 def detect_subnet():
     out = subprocess.run(["ip", "route", "show", "default"], capture_output=True, text=True).stdout
     iface = out.split()[4]
@@ -47,14 +58,17 @@ def detect_subnet():
 
 
 def arp_scan(subnet=None):
-    cmd = ["sudo", "arp-scan", "--bandwidth=100M", "--retry=1"]
+    sudo = _sudo_prefix()
+    if sudo is None or not shutil.which("arp-scan"):
+        return []
+    cmd = sudo + ["arp-scan", "--bandwidth=100M", "--retry=1"]
     if subnet:
         cmd += [subnet]
     else:
         cmd += ["--localnet"]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
-    except subprocess.TimeoutExpired:
+    except (subprocess.TimeoutExpired, FileNotFoundError):
         return []
 
     results = []
@@ -430,12 +444,18 @@ def port_scan(ip):
 
 def os_detect(ip):
     """Run nmap OS detection and store the result."""
+    sudo = _sudo_prefix()
+    if sudo is None or not shutil.which("nmap"):
+        with lock:
+            if ip in devices:
+                devices[ip]["os"] = ""
+        return
     try:
         out = subprocess.run(
-            ["sudo", "nmap", "-O", "--osscan-guess", "-T4", "-n", ip],
+            sudo + ["nmap", "-O", "--osscan-guess", "-T4", "-n", ip],
             capture_output=True, text=True, timeout=60,
         ).stdout
-    except subprocess.TimeoutExpired:
+    except (subprocess.TimeoutExpired, FileNotFoundError):
         with lock:
             if ip in devices:
                 devices[ip]["os"] = "timeout"
@@ -593,9 +613,12 @@ def passive_arp_loop():
     if not iface:
         return
 
+    sudo = _sudo_prefix()
+    if sudo is None or not shutil.which("tcpdump"):
+        return
     try:
         proc = subprocess.Popen(
-            ["sudo", "tcpdump", "-l", "-n", "-e", "-i", iface, "arp"],
+            sudo + ["tcpdump", "-l", "-n", "-e", "-i", iface, "arp"],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
@@ -797,12 +820,29 @@ def main():
     port_filter = set(args.port) if args.port else set()
     active_port_filter = port_filter
 
-    import os
     if args.demo:
         subnets = ["192.168.42.0/24 (demo)"]
     else:
+        required = ["arp-scan", "nmap"]
+        optional = {
+            "tcpdump": "passive ARP sniffing disabled",
+            "dig": "local-DNS hostname lookups disabled",
+            "nmblookup": "NetBIOS hostname lookups disabled (samba-client)",
+            "avahi-resolve": "mDNS hostname lookups disabled (avahi-utils)",
+        }
+        missing_required = [t for t in required if not shutil.which(t)]
+        missing_optional = [(t, why) for t, why in optional.items() if not shutil.which(t)]
+
+        if os.geteuid() != 0 and not shutil.which("sudo"):
+            console.print("[red]ERROR:[/] Not running as root and 'sudo' is not installed — arp-scan/nmap need root. Run as root or install sudo.")
+            sys.exit(1)
+        if missing_required:
+            console.print(f"[red]ERROR:[/] Missing required tools: {', '.join(missing_required)}. Install them and retry.")
+            sys.exit(1)
         if os.geteuid() != 0:
             console.print("[yellow]WARNING:[/] Not running as root — arp-scan and nmap may return incomplete results. Run with sudo.")
+        for t, why in missing_optional:
+            console.print(f"[dim yellow]NOTE:[/] '{t}' not found — {why}.")
 
         if not subnets or None in subnets:
             console.print("[red]ERROR:[/] Could not detect subnet. Pass it manually: netwatch 192.168.0.0/24")
