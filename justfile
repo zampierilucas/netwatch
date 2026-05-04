@@ -17,10 +17,9 @@ demo:
 
 # Build a single-file binary with local PyInstaller (host-glibc only).
 build:
-    test -d .venv || python3 -m venv .venv
-    .venv/bin/pip install --quiet --upgrade pip
-    .venv/bin/pip install --quiet pyinstaller .
-    .venv/bin/pyinstaller --onefile --name netwatch netwatch.py
+    uv sync --quiet
+    uv pip install --quiet pyinstaller
+    uv run pyinstaller --onefile --name netwatch netwatch.py
     @echo "Binary: dist/netwatch"
 
 PBS_RELEASE := "20260414"
@@ -34,7 +33,7 @@ PBS_URL := "https://github.com/astral-sh/python-build-standalone/releases/downlo
 # Build a portable binary using python-build-standalone (glibc >= 2.17).
 build-release:
     test -d .python-standalone || (mkdir -p .python-standalone && curl -fsSL "{{PBS_URL}}" | tar -xz -C .python-standalone --strip-components=1)
-    .python-standalone/bin/python -m pip install --quiet pyinstaller .
+    uv pip install --quiet --python .python-standalone/bin/python pyinstaller .
     .python-standalone/bin/python -m PyInstaller --onefile --name netwatch netwatch.py
     @echo "Binary: dist/netwatch (portable, glibc >= 2.17)"
 
